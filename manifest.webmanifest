@@ -2,7 +2,7 @@
   "id": "./",
   "name": "桌纸 · 回合制竞技",
   "short_name": "桌纸",
-  "description": "25×9 方格上的回合制竞技手游，首发角色「西部弓手」。",
+  "description": "25×15 方格上的回合制竞技手游，首发角色「西部弓手」。",
   "start_url": "./index.html",
   "scope": "./",
   "display": "standalone",

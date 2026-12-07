@@ -1,5 +1,5 @@
 /* 桌纸 · 离线缓存：安装到桌面后断网也能打开 */
-const CACHE = 'zhuozhi-v2';
+const CACHE = 'zhuozhi-v4';
 const ASSETS = [
   './', './index.html', './styles.css', './engine.js', './sfx.js', './app.js',
   './manifest.webmanifest', './icon-192.png', './icon-512.png',

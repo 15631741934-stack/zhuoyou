@@ -4,9 +4,9 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
 <title>桌纸 · 回合制竞技</title>
-<meta name="description" content="桌纸：25×9 方格上的回合制竞技手游，西部弓手首发。">
+<meta name="description" content="桌纸：25×15 方格上的回合制竞技手游，西部弓手首发。">
 <link rel="manifest" href="manifest.webmanifest">
-<meta name="theme-color" content="#16233b">
+<meta name="theme-color" content="#101a2e">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
@@ -19,7 +19,7 @@
 <div id="app">
 
   <header class="top">
-    <div class="brand">桌纸<span>ZHUOZHI · 回合竞技</span></div>
+    <div class="brand">桌纸<span>ZHUOZHI</span></div>
     <div class="top-btns">
       <button id="muteBtn" class="mini icon" title="音效开关">🔊</button>
       <button id="modeBtn" class="mini">人机</button>
@@ -32,62 +32,89 @@
   <section class="timer">
     <div class="timer-track"><div class="timer-fill" id="timerFill"></div></div>
     <span id="timerText">10.0s</span>
-    <span class="timer-note">每次操作后重计，超时自动跳过回合</span>
   </section>
 
-  <section class="board-wrap">
-    <div class="board" id="board"></div>
-    <div class="board-legend"><i class="lg p0"></i>玩家 1<i class="lg p1"></i>对手<i class="lg wall"></i>纸障</div>
+  <!-- 作战地图：屏幕主位置 -->
+  <section class="stage">
+    <span class="stage-corner tl"></span><span class="stage-corner tr"></span>
+    <span class="stage-corner bl"></span><span class="stage-corner br"></span>
+    <div class="board-wrap">
+      <div class="board" id="board"></div>
+    </div>
+    <div class="board-legend"><i class="lg p0"></i>你<i class="lg p1"></i>对手<i class="lg wall"></i>纸障</div>
   </section>
 
-  <section class="logbox" id="log"></section>
-
-  <section class="panel">
+  <!-- 底部操作台 -->
+  <section class="dock">
     <div class="tabs" id="tabs">
-      <button data-m="move">移动</button>
-      <button data-m="normal">普通攻击</button>
-      <button data-m="skill">随手技</button>
-      <button data-m="ult">绝技</button>
+      <button data-m="move"><span class="ico">✥</span><span>移动</span></button>
+      <button data-m="normal"><span class="ico">➶</span><span>普攻</span></button>
+      <button data-m="skill"><span class="ico">✦</span><span>随手技</span></button>
+      <button data-m="ult"><span class="ico">★</span><span>绝技</span></button>
     </div>
-    <div class="pad" id="pad">
-      <button class="pad-empty"></button>
-      <button data-d="up">↑</button>
-      <button class="pad-empty"></button>
-      <button data-d="left">←</button>
-      <button class="pad-mid" id="padMid">移动</button>
-      <button data-d="right">→</button>
-      <button class="pad-empty"></button>
-      <button data-d="down">↓</button>
-      <button class="pad-empty"></button>
+    <div class="dock-body">
+      <div class="pad" id="pad">
+        <button class="pad-empty"></button>
+        <button data-d="up" class="dir">↑</button>
+        <button class="pad-empty"></button>
+        <button data-d="left" class="dir">←</button>
+        <button class="pad-mid" id="padMid">移动</button>
+        <button data-d="right" class="dir">→</button>
+        <button class="pad-empty"></button>
+        <button data-d="down" class="dir">↓</button>
+        <button class="pad-empty"></button>
+      </div>
+      <div class="dock-side">
+        <div class="turn-chip" id="turnChip">第 1 回合</div>
+        <button class="endbtn" id="endBtn"><span>结束回合</span><b>→</b></button>
+        <button class="rulesbtn" id="rulesBtn">规则</button>
+      </div>
     </div>
-    <div class="hint" id="hint"></div>
-    <button class="endbtn" id="endBtn">结束回合 →</button>
   </section>
-
-  <details class="rules">
-    <summary>📜 玩法与规则口径</summary>
-    <div class="rules-body">
-      <p><b>地图</b>：25×9 正方形格。双方从 (2,4) 与 (22,4) 出发。深色「纸障」阻挡移动与箭矢，中央 y=3/4/5 为通道。</p>
-      <p><b>先手</b>：开局双方各掷 1 枚骰子，点数大者先动，平局重掷。</p>
-      <p><b>回合开始</b>：按角色获得基础行动点 3、进攻点 1；上回合被微箭命中则行动点 -1，位移转化奖励则 +1；随手技冷却在己方回合开始递减 1。</p>
-      <p><b>移动</b>：消耗 1 行动点，上下左右移动 1 格。</p>
-      <p><b>普通攻击</b>：消耗 1 进攻点 + 1 行动点，四向选一，释放 1×4 弓箭，命中造成 2 点伤害并触发「追猎」。箭矢遇纸障或命中首个敌人即停止。</p>
-      <p><b>被动·追猎</b>：由西部弓手发动造成的伤害，额外造成 1×间隔距离 的伤害，并积攒 1 点绝技点。<b>口径</b>：间隔距离按双方曼哈顿格距 |Δx|+|Δy| 计算（相邻 = 1）。</p>
-      <p><b>随手技·追身微箭</b>：消耗 1 行动点，选一方向位移 1 格（该方向不可走则技能不释放）；随后判定以自身为中心 5×5 范围，锁定敌方发射微箭：1 点伤害、使被命中者下回合行动点 -1、触发「追猎」。冷却 3 回合。</p>
-      <p><b>绝技点</b>：每触发一次「追猎」获得 1 点，充满 4 点可释放绝技。</p>
-      <p><b>绝技·三连追猎箭</b>：消耗全部绝技点与全部行动点，四向选一，依次射出三箭：前两发各 3 点伤害，最后一发 1 点伤害并触发「追猎」（仅最后一发触发）。<b>口径</b>：三发从同一位置射出，结算后统一向反方向后坐位移 1 格；贴墙体 / 边界 / 对手导致位移失败时，转化为下回合 +1 行动点。</p>
-      <p><b>行动间隔</b>：每次操作后重置 10 秒倒计时，10 秒内未进行任何操作即自动跳过该回合，轮到对方。</p>
-      <p><b>胜负</b>：生命值归零的一方判负。当前双方均为首发角色「西部弓手」（生命 36 / 行动点 3 / 进攻点 1 / 绝技充能值 4）。</p>
-      <p><b>反馈</b>：普攻、随手技与绝技均有箭矢飞行动画与命中飘字；任意位移（移动 / 随手技 / 绝技后坐）带缩放弹跳；掷骰、移动、出箭、命中、追猎、超时、胜负各有独立音效。右上角 🔊 可静音。<b>iPhone 请关闭侧边静音键</b>，否则系统会屏蔽网页音效。</p>
-    </div>
-  </details>
 
   <div class="toast" id="toast"></div>
+
+  <!-- 开场：掷骰 → 闪电开战 → 渐亮 -->
+  <div class="dim" id="dim"></div>
+  <div class="intro" id="intro">
+    <div class="intro-wrap">
+      <div class="flash"></div>
+      <div class="bolt bolt-a"></div>
+      <div class="bolt bolt-b"></div>
+      <div class="intro-content">
+        <div class="intro-label">桌纸 · 掷骰定先手</div>
+        <div class="dice-row">
+          <div class="die" id="diceA"></div>
+          <span class="dice-vs">VS</span>
+          <div class="die" id="diceB"></div>
+        </div>
+        <div class="intro-sub" id="introSub">骰子滚动中…</div>
+        <div class="battle-word" id="battleWord">开战！</div>
+      </div>
+    </div>
+  </div>
+
   <div class="overlay hidden" id="overlay">
     <div class="overlay-card">
       <div class="ov-title" id="ovTitle">对局结束</div>
       <div class="ov-sub" id="ovSub"></div>
       <button id="againBtn">再来一局</button>
+    </div>
+  </div>
+
+  <div class="sheet hidden" id="sheet">
+    <div class="sheet-card">
+      <button class="sheet-close" id="sheetClose">✕</button>
+      <h3>玩法速览</h3>
+      <p><b>地图</b> 25×15，中央 y=6/7/8 为通道，纸障阻挡移动与箭矢。</p>
+      <p><b>开局</b> 各掷 1 枚骰子，点大者先手。</p>
+      <p><b>回合</b> 行动点 3、进攻点 1；10 秒不操作自动跳过。</p>
+      <p><b>普攻</b> 1 行动 + 1 进攻，四向 1×4 弓箭，2 伤害＋追猎。</p>
+      <p><b>随手技</b> 1 行动；位移 1 格后锁定 5×5 内敌人，1 伤害＋减速，冷却 3 回合。</p>
+      <p><b>追猎</b> 额外 1×间隔距离伤害，每触发 1 次充能绝技。</p>
+      <p><b>绝技</b> 充能 4 点，消耗全部绝技点与行动点，三连箭 3/3/1，末发追猎，随后反向后坐；贴墙失败转下回合 +1 行动点。</p>
+      <p><b>西部弓手</b> 生命 36 / 行动 3 / 进攻 1 / 充能 4。</p>
+      <p class="sheet-tip">iPhone 请关闭侧边静音键，否则网页音效会被系统屏蔽。</p>
     </div>
   </div>
 </div>

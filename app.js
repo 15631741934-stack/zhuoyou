@@ -1,4 +1,4 @@
-/* 桌纸 · 界面交互、动画反馈、操作音效与人机对手 */
+/* 桌纸 · 界面交互、开场演出、动画反馈、操作音效与人机对手 */
 (function () {
   'use strict';
   const E = window.ZZEngine;
@@ -6,31 +6,37 @@
   const $ = s => document.querySelector(s);
   const $$ = s => Array.from(document.querySelectorAll(s));
   const DIR_ORDER = ['up', 'left', 'down', 'right'];
-  const HINTS = {
-    move: '消耗 1 行动点 / 格 · 点绿色格或方向键移动',
-    normal: '消耗 1 行动点 + 1 进攻点 · 四向 1×4 弓箭 · 2 伤害并触发追猎',
-    skill: '消耗 1 行动点 · 位移 1 格 + 5×5 锁定微箭 · 冷却 3 回合',
-    ult: '绝技点满 4 可用 · 消耗全部绝技点与行动点 · 三连箭 3 / 3 / 1'
-  };
   const TAB_CN = { move: '移动', normal: '普攻', skill: '随手技', ult: '绝技' };
 
   let game = null, mode = 'ai', sel = 'move';
-  let timer = null, deadline = 0, aiBusy = false, busy = false, toastTimer = null;
+  let timer = null, deadline = 0, aiBusy = false, busy = false;
+  let introPlaying = false, introToken = 0, toastTimer = null;
 
   function S() { return game.getState(); }
-  function esc(t) {
-    return String(t).replace(/[&<>]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]));
-  }
   function delay(ms) { return new Promise(r => setTimeout(r, ms)); }
   function nextFrame() { return new Promise(r => requestAnimationFrame(r)); }
-  function toast(msg) {
+
+  function toast(msg, kind) {
     const t = $('#toast');
-    t.textContent = msg; t.classList.add('show');
+    t.textContent = msg;
+    t.className = 'toast show' + (kind ? ' ' + kind : '');
     clearTimeout(toastTimer);
-    toastTimer = setTimeout(() => t.classList.remove('show'), 1800);
+    toastTimer = setTimeout(() => t.classList.remove('show'), 1500);
+  }
+  // 引擎长文案 → 极简短句
+  function brief(msg) {
+    if (!msg) return '无法操作';
+    if (msg.indexOf('行动点不足') >= 0) return '行动点不足';
+    if (msg.indexOf('不可移动') >= 0) return '不可移动';
+    if (msg.indexOf('进攻点') >= 0) return '点数不足';
+    if (msg.indexOf('冷却中') >= 0) return '随手技冷却';
+    if (msg.indexOf('绝技点未满') >= 0) return '绝技未满';
+    if (msg.indexOf('无法位移') >= 0) return '不可位移';
+    if (msg.indexOf('对局已结束') >= 0) return '已结束';
+    return msg.length > 8 ? msg.slice(0, 8) : msg;
   }
   function lockUI(on) {
-    $$('#tabs button, #pad button, #endBtn, #modeBtn, #restartBtn, #muteBtn')
+    $$('#tabs button, #pad button, #endBtn, #modeBtn, #restartBtn, #muteBtn, #rulesBtn')
       .forEach(b => { b.disabled = on; });
   }
   function syncMute() {
@@ -41,16 +47,15 @@
 
   // ---------- 渲染 ----------
   function render() {
-    const s = S(), c = s.char;
-    const p = s.players[s.turn];
+    const s = S(), c = s.char, p = s.players[s.turn];
 
     $('#score').innerHTML = s.players.map((q, i) => `
       <div class="pc ${i === 1 ? 'p1' : ''} ${i === s.turn && !s.over ? 'active' : ''}">
-        <div class="nm">${q.name}<em>${i === s.turn && !s.over ? '● 行动中' : ''}</em></div>
-        <div class="role">${c.name}｜${c.ap} 行动 / ${c.atk} 进攻 / 充能 ${c.ultMax}</div>
+        <div class="nm">${q.name}<em>${i === s.turn && !s.over ? '● 行动' : ''}</em></div>
+        <div class="role">${c.name} · 充能 ${c.ultMax}</div>
         <div class="hpbar"><i style="width:${q.hp / c.hp * 100}%"></i></div>
         <div class="stats">
-          <span>生命 <b>${q.hp}/${c.hp}</b></span>
+          <span>生命 <b>${q.hp}</b></span>
           <span>行动 <b>${q.ap}</b></span>
           <span>进攻 <b>${q.atk}</b></span>
           <span class="${q.ult >= c.ultMax ? 'full' : ''}">绝技 <b>${q.ult}/${c.ultMax}</b></span>
@@ -59,7 +64,7 @@
       </div>`).join('<div class="vs">VS</div>');
 
     const wallSet = new Set(s.walls.map(([x, y]) => x + ',' + y));
-    const myTurn = !(mode === 'ai' && s.turn === 1) && !s.over && !busy;
+    const myTurn = !(mode === 'ai' && s.turn === 1) && !s.over && !busy && !introPlaying;
     const reach = new Set(), aim = new Set();
     if (myTurn && sel === 'move' && p.ap >= 1) {
       for (const d of DIR_ORDER) {
@@ -89,11 +94,8 @@
     }
     $('#board').innerHTML = html + '<div class="fx" id="fx"></div>';
 
-    $('#log').innerHTML = s.log.slice(-9).reverse().map(t => {
-      const c2 = (t.indexOf('——') === 0 || t.indexOf('🎲') === 0) ? 'hl'
-        : (t.indexOf('受到') >= 0 || t.indexOf('获胜') >= 0) ? 'hit' : '';
-      return `<p class="${c2}">${esc(t)}</p>`;
-    }).join('');
+    $('#turnChip').innerHTML = s.over ? '对局结束'
+      : `第 <b>${s.round}</b> 回合 · ${s.players[s.turn].name} · 行动 <b>${p.ap}</b> / 进攻 <b>${p.atk}</b>`;
 
     const avail = {
       move: p.ap >= 1,
@@ -109,8 +111,7 @@
     $$('#pad button[data-d]').forEach(b => { b.disabled = !myTurn || !avail[sel]; });
     $('#padMid').textContent = TAB_CN[sel];
     $('#endBtn').disabled = !myTurn;
-    $('#hint').textContent = s.over ? '对局结束，点击「重开」再来一局'
-      : myTurn ? HINTS[sel] : (busy ? '结算中…' : '电脑正在思考…');
+    ['#modeBtn', '#restartBtn', '#muteBtn', '#rulesBtn'].forEach(q => { $(q).disabled = false; });
 
     if (s.over) showOver();
   }
@@ -119,13 +120,14 @@
     const s = S();
     $('#ovTitle').textContent = s.winner === 0 ? '🏆 玩家 1 获胜'
       : (mode === 'ai' ? '电脑获胜' : '🏆 玩家 2 获胜');
-    $('#ovSub').textContent = `第 ${s.round} 回合分出胜负 · ${s.players[s.winner].name} 将对手生命打至 0`;
+    $('#ovSub').textContent = `第 ${s.round} 回合 · 对手生命归零`;
     $('#overlay').classList.remove('hidden');
   }
 
-  // ---------- 坐标换算 ----------
+  // ---------- 坐标换算（适配 25×15） ----------
   function center(x, y) {
-    const b = $('#board'), cell = b.children[y * 25 + x];
+    const s = S(), b = $('#board');
+    const cell = b.children[y * s.W + x];
     const br = b.getBoundingClientRect(), cr = cell.getBoundingClientRect();
     return {
       x: cr.left - br.left + cr.width / 2,
@@ -149,7 +151,6 @@
     await delay(160);
     unit.style.transform = `translate(${dx}px,${dy}px) scale(.82)`;
     await delay(105);
-    // 保留位移 transform，等 render 重建单位后自然归位，避免回跳
     unit.style.transform = `translate(${dx}px,${dy}px) scale(1)`;
     unit.classList.remove('moving');
   }
@@ -178,7 +179,7 @@
 
   async function animateHit(ef) {
     const fx = fxLayer(); if (!fx) return;
-    const p = center(ef.at[0], ef.at[1]);
+    const s = S(), p = center(ef.at[0], ef.at[1]);
     const ring = document.createElement('div');
     ring.className = 'impact' + (ef.hunt ? ' hunt' : '');
     ring.style.left = p.x + 'px'; ring.style.top = p.y + 'px';
@@ -188,7 +189,7 @@
     dmg.style.left = p.x + 'px'; dmg.style.top = (p.y - 6) + 'px';
     dmg.innerHTML = '-' + ef.dmg + (ef.hunt ? '<small>追猎</small>' : '');
     fx.appendChild(dmg);
-    const cell = $('#board').children[ef.at[1] * 25 + ef.at[0]];
+    const cell = $('#board').children[ef.at[1] * s.W + ef.at[0]];
     if (cell) cell.classList.add('shake');
     SFX.play('hit', ef.hunt);
     await delay(240);
@@ -216,8 +217,14 @@
         case 'hit': await animateHit(ef); break;
         case 'charge': await animateCharge(ef); break;
         case 'timeout':
-          SFX.play('timeout'); toast('⏱ 超时，自动跳过回合'); await delay(200); break;
-        case 'switch': SFX.play('switch'); break;
+          SFX.play('timeout'); toast('超时 · 跳过', 'warn'); await delay(200); break;
+        case 'switch': {
+          SFX.play('switch');
+          const t = S().turn;
+          toast(mode === 'ai' ? (t === 0 ? '你的回合' : '电脑回合')
+            : (t === 0 ? '玩家 1' : '玩家 2'), 'good');
+          break;
+        }
       }
     }
   }
@@ -227,7 +234,7 @@
   function resetTimer() {
     stopTimer();
     const s = S();
-    if (s.over) { $('#timerText').textContent = '—'; $('#timerFill').style.width = '0%'; return; }
+    if (s.over || introPlaying) { $('#timerText').textContent = '—'; $('#timerFill').style.width = '0%'; return; }
     if (mode === 'ai' && s.turn === 1) {
       $('#timerText').textContent = 'AI'; $('#timerFill').style.width = '100%'; return;
     }
@@ -244,7 +251,7 @@
     commit(game.timeout(), true);
   }
 
-  // ---------- 统一提交：播放动画 → 渲染 → 重计倒计时 ----------
+  // ---------- 统一提交 ----------
   async function commit(r, afterAI) {
     busy = true; lockUI(true); stopTimer();
     await playEffects(r.effects);
@@ -261,17 +268,17 @@
   }
 
   async function perform(type, dir, isAI) {
-    if (busy) return false;
+    if (busy || introPlaying) return false;
     const s = S();
     if (s.over || (!isAI && mode === 'ai' && s.turn === 1)) return false;
     const r = game.act(type, dir);
-    if (!r.ok) { SFX.play('deny'); toast(r.msg); return false; }
+    if (!r.ok) { SFX.play('deny'); toast(brief(r.msg), 'warn'); return false; }
     await commit(r, false);
     return true;
   }
 
   async function endTurnClick() {
-    if (busy) return;
+    if (busy || introPlaying) return;
     const s = S();
     if (s.over || (mode === 'ai' && s.turn === 1)) return;
     await commit(game.endTurn(), true);
@@ -287,7 +294,7 @@
   }
 
   async function runAI() {
-    if (aiBusy || busy) return;
+    if (aiBusy || busy || introPlaying) return;
     aiBusy = true;
     let steps = 0, stagnant = 0;
     await delay(420);
@@ -333,20 +340,91 @@
     aiBusy = false;
   }
 
+  // ---------- 开场：掷骰 → 闪电「开战！」→ 渐亮 ----------
+  const PIPS = {
+    1: [4], 2: [0, 8], 3: [0, 4, 8], 4: [0, 2, 6, 8],
+    5: [0, 2, 4, 6, 8], 6: [0, 2, 3, 5, 6, 8]
+  };
+  function setPips(el, n) {
+    const on = PIPS[n] || PIPS[1];
+    if (!el.childElementCount) {
+      for (let i = 0; i < 9; i++) {
+        const p = document.createElement('span');
+        p.className = 'pip';
+        el.appendChild(p);
+      }
+    }
+    Array.from(el.children).forEach((p, i) => p.classList.toggle('on', on.indexOf(i) >= 0));
+  }
+  const rnd6 = () => 1 + Math.floor(Math.random() * 6);
+
+  async function playIntro() {
+    const token = ++introToken;
+    introPlaying = true; busy = true; lockUI(true); stopTimer();
+    const s = S(), dice = s.dice;
+    const intro = $('#intro'), dim = $('#dim'), A = $('#diceA'), B = $('#diceB');
+
+    intro.className = 'intro';
+    dim.classList.remove('clear');
+    A.className = 'die'; B.className = 'die';
+    A.style.transform = ''; B.style.transform = '';
+    setPips(A, 1); setPips(B, 1);
+    $('#introSub').textContent = '骰子滚动中…';
+    $('#timerText').textContent = '—'; $('#timerFill').style.width = '0%';
+
+    SFX.unlock(); SFX.play('diceRoll');
+    const spin = setInterval(() => {
+      if (token !== introToken) return;
+      setPips(A, rnd6()); setPips(B, rnd6());
+      A.style.transform = `rotate(${(Math.random() * 26 - 13).toFixed(1)}deg) scale(1.06)`;
+      B.style.transform = `rotate(${(Math.random() * 26 - 13).toFixed(1)}deg) scale(1.06)`;
+    }, 85);
+
+    await delay(1180);
+    if (token !== introToken) { clearInterval(spin); return; }
+    clearInterval(spin);
+    setPips(A, dice[0]); setPips(B, dice[1]);
+    A.style.transform = ''; B.style.transform = '';
+    A.classList.add('locked'); B.classList.add('locked');
+    SFX.play('diceStop');
+    const who = dice[0] > dice[1] ? '玩家 1' : (s.mode === 'ai' ? '电脑' : '玩家 2');
+    $('#introSub').innerHTML = `玩家 1 <b>${dice[0]}</b> ／ <b>${dice[1]}</b> 对手 · ${who} 先手`;
+
+    await delay(780);
+    if (token !== introToken) return;
+    intro.classList.add('strike');
+    SFX.play('thunder'); SFX.play('battle');
+
+    await delay(820);
+    if (token !== introToken) return;
+    intro.classList.add('fadeout');
+    dim.classList.add('clear');
+
+    await delay(1080);
+    if (token !== introToken) return;
+    intro.classList.add('hidden');
+    intro.classList.remove('strike', 'fadeout');
+    introPlaying = false; busy = false;
+    render(); resetTimer(); syncMute();
+    if (mode === 'ai' && S().turn === 1) runAI();
+  }
+
   function newGame(m) {
     if (m) mode = m;
+    introToken++;                       // 让上一场未结束的开场序列失效
     game = E.createGame({ mode });
     sel = 'move'; busy = false; aiBusy = false;
     stopTimer();
     $('#modeBtn').textContent = mode === 'ai' ? '人机' : '双人';
     $('#overlay').classList.add('hidden');
-    SFX.unlock(); SFX.play('dice');
-    render(); resetTimer(); syncMute();
-    if (mode === 'ai' && S().turn === 1) runAI();
+    $('#sheet').classList.add('hidden');
+    render(); syncMute();
+    playIntro();
   }
 
   // ---------- 事件 ----------
   document.addEventListener('pointerdown', () => SFX.unlock(), { once: true });
+  $('#intro').addEventListener('pointerdown', () => SFX.unlock());
   $('#muteBtn').onclick = () => {
     SFX.unlock();
     SFX.setMuted(!SFX.isMuted());
@@ -358,6 +436,11 @@
   $('#restartBtn').onclick = () => { SFX.play('tap'); newGame(); };
   $('#againBtn').onclick = () => { SFX.play('tap'); newGame(); };
   $('#endBtn').onclick = endTurnClick;
+  $('#rulesBtn').onclick = () => { SFX.play('tap'); $('#sheet').classList.remove('hidden'); };
+  $('#sheetClose').onclick = () => { SFX.play('tap'); $('#sheet').classList.add('hidden'); };
+  $('#sheet').addEventListener('click', ev => {
+    if (ev.target.id === 'sheet') $('#sheet').classList.add('hidden');
+  });
   $('#tabs').addEventListener('click', ev => {
     const b = ev.target.closest('button');
     if (!b || b.disabled) return;
@@ -373,7 +456,7 @@
     const cell = ev.target.closest('.cell.reach');
     if (!cell) return;
     const s = S();
-    if (s.over || sel !== 'move' || (mode === 'ai' && s.turn === 1) || busy) return;
+    if (s.over || sel !== 'move' || (mode === 'ai' && s.turn === 1) || busy || introPlaying) return;
     const x = +cell.dataset.x, y = +cell.dataset.y, p = s.players[s.turn];
     const dx = x - p.x, dy = y - p.y;
     let dir = null;
